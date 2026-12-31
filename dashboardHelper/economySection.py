@@ -212,12 +212,14 @@ def _income_breakdown(categories, schedule, month):
     return breakdown
 
 
-def _render_month_pane(year, month, items, budget, budget_types, schedule, prefix):
+def _render_month_pane(year, month, items, budget, budget_types, schedule, prefix, is_past_year=False):
+    # 分類清單只有現在的設定; 過去年度裡後來被移除的分類, 只要當月有花費仍要列出
     total_spent_all = sum(i['prize'] for i in items)
     active_cats = [c for c in budget.get('categories', [])
                    if (c['spent'] > 0 or c['effectiveBudget'] > 0)
                    and c['name'] not in MONTHLY_INCOME_NAMES
-                   and (not budget_types or c['name'] in budget_types)]
+                   and (not budget_types or c['name'] in budget_types
+                        or (is_past_year and c['spent'] > 0))]
     budget_total = sum(c['effectiveBudget'] for c in active_cats)
     diff = budget_total - total_spent_all
 
@@ -448,6 +450,44 @@ def generate_html(gas_url):
     return _with_data_time(*cached)
 
 
+def _render_year_pane(year, months, budget_types, schedule, is_past_year):
+    """months 依月份排序, 預設顯示最後一個月"""
+    default_month = months[-1]['month']
+    tab_buttons = ''
+    month_panes = ''
+    for md in months:
+        m = md['month']
+        is_default = m == default_month
+        tab_buttons += (f'<button class="month-tab{" active" if is_default else ""}" data-month="{m}" '
+                        f'onclick="switchMonth({year}, {m})">{m}月</button>')
+        pane_html = _render_month_pane(
+            year, m, md.get('items', []), md.get('budget', {'categories': []}),
+            budget_types, schedule, f'y{year}m{m}', is_past_year
+        )
+        month_panes += (f'<div class="month-pane" data-month="{m}" '
+                        f'style="display:{"block" if is_default else "none"}">{pane_html}</div>')
+    return (f'<div class="year-pane" data-year="{year}" style="display:{"none" if is_past_year else "block"}">'
+            f'<div class="month-tabs">{tab_buttons}</div>{month_panes}</div>')
+
+
+def _render_years(year, current_month, months, past_years, budget_types, schedule):
+    months_map = {m['month']: m for m in months}
+    this_year_months = [months_map.get(m, {'month': m}) for m in range(1, current_month + 1)]
+    panes = _render_year_pane(year, this_year_months, budget_types, schedule, False)
+
+    past_years = [p for p in past_years if p['months']]
+    if not past_years:
+        return panes
+
+    year_buttons = f'<button class="year-tab active" data-year="{year}" onclick="switchYear({year})">{year}</button>'
+    for p in past_years:
+        y = p['year']
+        year_buttons += f'<button class="year-tab" data-year="{y}" onclick="switchYear({y})">{y}</button>'
+        # 特殊加項只有現在的設定, 沒有逐年存檔, 過去年度不列以免顯示錯的明細
+        panes += _render_year_pane(y, p['months'], budget_types, [], True)
+    return f'<div class="year-tabs">{year_buttons}</div>{panes}'
+
+
 def _generate_html_inner(gas_url, timeout=FOREGROUND_FETCH_TIMEOUT_SECONDS):
     now = datetime.now(TAIWAN_TZ)
     r = requests.get(gas_url, params={'action': 'action_get_dashboard_economy_all_months'}, timeout=timeout)
@@ -455,29 +495,12 @@ def _generate_html_inner(gas_url, timeout=FOREGROUND_FETCH_TIMEOUT_SECONDS):
 
     year = data['year']
     current_month = data['currentMonth']
-    months_map = {m['month']: m for m in data['months']}
     schedule = data['schedule']
     memo_text = data['memo']
     budget_types = set(data.get('budgetTypes', []))
 
-    # Month toggle tabs
-    tab_buttons = ''
-    for m in range(1, current_month + 1):
-        active_cls = ' active' if m == current_month else ''
-        tab_buttons += f'<button class="month-tab{active_cls}" data-month="{m}" onclick="switchMonth({m})">{m}月</button>'
-
-    # All month panes (only current month visible by default)
-    all_panes = ''
-    for m in range(1, current_month + 1):
-        md = months_map.get(m, {})
-        pane_html = _render_month_pane(
-            year, m,
-            md.get('items', []),
-            md.get('budget', {'categories': []}),
-            budget_types, schedule, f'm{m}'
-        )
-        display = 'block' if m == current_month else 'none'
-        all_panes += f'<div class="month-pane" data-month="{m}" style="display:{display}">{pane_html}</div>'
+    year_section = _render_years(year, current_month, data['months'], data.get('pastYears', []),
+                                 budget_types, schedule)
 
     # Section 3: 下次大筆入帳前 (always based on current month, unaffected by toggle)
     next_month, income_items, _ = _next_income_info(schedule, current_month)
@@ -538,7 +561,6 @@ def _generate_html_inner(gas_url, timeout=FOREGROUND_FETCH_TIMEOUT_SECONDS):
   </div>'''
 
     update_time = now.strftime('%Y/%m/%d %H:%M')
-    return f'''<div class="month-tabs">{tab_buttons}</div>
-{all_panes}
+    return f'''{year_section}
 {section3}
   <div class="update-time">資料更新時間：{update_time}</div>'''

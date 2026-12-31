@@ -275,6 +275,20 @@ body {
 .age-warn { background: #FEF3C7; color: #D97706; }
 .age-old { background: #FEE2E2; color: #DC2626; }
 
+/* Year toggle tabs */
+.year-tabs {
+    display: flex; gap: 4px; margin-bottom: 12px; padding: 4px;
+    background: #E2E8F0; border-radius: 10px; overflow-x: auto;
+}
+.year-tab {
+    flex: 1; padding: 7px 14px; border: none; border-radius: 7px;
+    background: transparent; cursor: pointer;
+    font-size: 14px; font-weight: 600; color: #64748B;
+    font-family: inherit; line-height: 1.4; transition: all 0.15s;
+}
+.year-tab.active { background: #fff; color: #2563EB; box-shadow: 0 1px 3px rgba(0,0,0,0.12); }
+.year-tab:hover:not(.active) { color: #1E293B; }
+
 /* Month toggle tabs */
 .month-tabs {
     display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px;
@@ -318,13 +332,23 @@ function toggleIncomeTooltip(e) {
     var t = e.currentTarget.closest('.income-card').querySelector('.income-tooltip');
     if (t) t.classList.toggle('show');
 }
-function switchMonth(m) {
-    document.querySelectorAll('.month-pane').forEach(function(el) { el.style.display = 'none'; });
-    document.querySelectorAll('.month-tab').forEach(function(el) { el.classList.remove('active'); });
-    var pane = document.querySelector('.month-pane[data-month="' + m + '"]');
-    if (pane) pane.style.display = 'block';
-    var tab = document.querySelector('.month-tab[data-month="' + m + '"]');
-    if (tab) tab.classList.add('active');
+function switchYear(y) {
+    document.querySelectorAll('.year-pane').forEach(function(el) {
+        el.style.display = el.dataset.year === String(y) ? 'block' : 'none';
+    });
+    document.querySelectorAll('.year-tab').forEach(function(el) {
+        el.classList.toggle('active', el.dataset.year === String(y));
+    });
+}
+function switchMonth(y, m) {
+    var yearPane = document.querySelector('.year-pane[data-year="' + y + '"]');
+    if (!yearPane) return;
+    yearPane.querySelectorAll('.month-pane').forEach(function(el) {
+        el.style.display = el.dataset.month === String(m) ? 'block' : 'none';
+    });
+    yearPane.querySelectorAll('.month-tab').forEach(function(el) {
+        el.classList.toggle('active', el.dataset.month === String(m));
+    });
 }
 document.addEventListener('click', function() {
     document.querySelectorAll('.income-tooltip').forEach(function(t) { t.classList.remove('show'); });

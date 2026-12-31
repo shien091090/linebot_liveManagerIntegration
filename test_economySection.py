@@ -30,6 +30,55 @@ SEPTEMBER_CATEGORIES = [
 ]
 
 
+def _status(name, budget, spent):
+    return {'name': name, 'effectiveBudget': budget, 'spent': spent, 'diff': budget - spent,
+            'isOverBudget': spent > budget}
+
+
+def _month(month, categories=()):
+    return {'month': month, 'items': [], 'budget': {'categories': list(categories)}}
+
+
+class YearTabsTestCase(unittest.TestCase):
+    SCHEDULE = [{'name': '生生收入', 'specialMonth': 12, 'specialAmount': 9999, 'specialItem': '明年年終'}]
+
+    def _render(self, past_years, budget_types=frozenset({'外食餐費'})):
+        return es._render_years(2027, 1, [_month(1)], past_years, budget_types, self.SCHEDULE)
+
+    def test_no_year_tabs_without_past_data(self):
+        html = self._render([])
+        self.assertNotIn('year-tab"', html)
+        self.assertIn('data-year="2027" style="display:block"', html)
+
+    def test_defaults_to_this_year_and_past_year_opens_on_last_month(self):
+        html = self._render([{'year': 2026, 'months': [_month(m) for m in range(1, 13)]}])
+        self.assertIn('class="year-tab active" data-year="2027"', html)
+        self.assertIn('class="year-tab" data-year="2026"', html)
+        this_year, past = html.split('<div class="year-pane" data-year="2026" style="display:none">')
+        self.assertIn('data-year="2027" style="display:block"', this_year)
+        self.assertEqual(this_year.count('class="month-pane"'), 1)
+        self.assertEqual(past.count('class="month-pane"'), 12)
+        self.assertIn('class="month-tab active" data-month="12"', past)
+        self.assertEqual(past.count('style="display:block"'), 1)
+
+    def test_past_year_omits_current_special_items(self):
+        html = self._render([{'year': 2026, 'months': [_month(12)]}])
+        self.assertNotIn('明年年終', html)
+
+    def test_past_year_keeps_removed_category_only_when_spent(self):
+        categories = [_status('已移除分類', 100, 50), _status('每年特殊總支出', 500, 0)]
+        html = self._render([{'year': 2026, 'months': [_month(12, categories)]}])
+        self.assertIn('已移除分類', html)
+        self.assertNotIn('每年特殊總支出', html)
+
+    def test_detail_ids_do_not_collide_between_years(self):
+        month = _month(1, [_status('外食餐費', 100, 50)])
+        month['items'] = [{'date': '2026/01/01', 'content': '午餐', 'prize': 50, 'budgetType': '外食餐費'}]
+        html = es._render_years(2027, 1, [month], [{'year': 2026, 'months': [month]}], {'外食餐費'}, [])
+        self.assertIn('id="bdetail-y2027m1_0"', html)
+        self.assertIn('id="bdetail-y2026m1_0"', html)
+
+
 class IncomeBreakdownTestCase(unittest.TestCase):
     def test_extra_income_row_between_markers_is_counted(self):
         breakdown = es._income_breakdown(SEPTEMBER_CATEGORIES, [], 9)
